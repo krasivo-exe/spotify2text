@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spotify2text"
+version = "0.1.0"
+description = "Convert Spotify playlists to plain text, JSON, or CSV with zero dependencies."
+readme = "README.md"
+license = {text = "GPL-3.0-or-later"}
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+spotify2text = "spotify2text.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["spotify2text*"]

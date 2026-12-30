@@ -1,0 +1,56 @@
+# ============================================================
+# Secrets, API keys, and local configuration (NEVER commit!)
+# ============================================================
+.env
+.env.*
+!.env.example
+
+.spotify2text.json
+config.json
+config.local.json
+config.local.*
+secrets.json
+secrets.*
+credentials.json
+.credentials/
+*.secret
+*.key
+*.pem
+
+# ============================================================
+# Python build, packaging, and cache artifacts
+# ============================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+pip-wheel-metadata/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Test, lint, and type-check caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# ============================================================
+# OS and editor clutter
+# ============================================================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
