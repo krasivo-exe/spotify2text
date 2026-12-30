@@ -139,7 +139,7 @@ def format_playlist(
 ) -> str:
     """Dispatch playlist formatting to text, json, or csv."""
     normalized = fmt.lower().strip()
-    if normalized in {"txt", "text"}:
+    if normalized in {"txt", "text", "plaintext"}:
         return format_text(
             playlist,
             include_header=include_header,

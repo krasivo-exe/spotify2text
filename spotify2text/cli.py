@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from typing import Sequence, TextIO
@@ -12,6 +13,8 @@ from .fetchers import SpotifyFetchError, fetch_playlist
 from .formatters import format_playlist
 from .parser import InvalidSpotifyLinkError
 
+DEFAULT_EXPORT_DIR = Path("exports")
+
 EXT_TO_FORMAT = {
     ".json": "json",
     ".csv": "csv",
@@ -19,6 +22,19 @@ EXT_TO_FORMAT = {
     ".text": "text",
     ".md": "text",
 }
+
+FORMAT_TO_EXT = {
+    "text": ".txt",
+    "json": ".json",
+    "csv": ".csv",
+}
+
+
+def slugify_filename(name: str, fallback: str = "playlist") -> str:
+    """Create a filesystem-safe filename stem from a playlist name."""
+    cleaned = re.sub(r"[^\w\s-]", "", name, flags=re.UNICODE).strip().lower()
+    slug = re.sub(r"[-\s]+", "-", cleaned).strip("-_")
+    return slug[:80] if slug else fallback
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,16 +64,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-f",
         "--format",
-        choices=("text", "txt", "json", "csv"),
+        choices=("text", "txt", "plaintext", "json", "csv"),
         default=None,
         help="Output format (default: inferred from -o extension, otherwise 'text').",
     )
     parser.add_argument(
         "-o",
         "--output",
-        type=Path,
         default=None,
-        help="Write output to a file instead of stdout.",
+        help="Write output to a file (or directory for auto-named file) instead of stdout.",
+    )
+    parser.add_argument(
+        "-s",
+        "--save",
+        action="store_true",
+        help="Save output to the git-ignored exports/ directory using the playlist name.",
     )
     parser.add_argument(
         "--plain",
@@ -133,14 +154,38 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _resolve_output_format(explicit_format: str | None, output_path: Path | None) -> str:
+def _resolve_output_format(explicit_format: str | None, output_arg: str | None) -> str:
     if explicit_format:
-        return "text" if explicit_format == "txt" else explicit_format
-    if output_path is not None:
-        inferred = EXT_TO_FORMAT.get(output_path.suffix.lower())
-        if inferred:
-            return inferred
+        return "text" if explicit_format in {"txt", "plaintext"} else explicit_format
+    if output_arg is not None and not output_arg.endswith(("/", "\\")):
+        path = Path(output_arg)
+        if not path.is_dir():
+            inferred = EXT_TO_FORMAT.get(path.suffix.lower())
+            if inferred:
+                return inferred
     return "text"
+
+
+def _resolve_output_path(
+    output_arg: str | None,
+    save: bool,
+    playlist_name: str,
+    playlist_id: str,
+    output_format: str,
+) -> Path | None:
+    ext = FORMAT_TO_EXT.get(output_format, ".txt")
+    filename = f"{slugify_filename(playlist_name, fallback=playlist_id)}{ext}"
+
+    if output_arg is not None:
+        path = Path(output_arg)
+        if output_arg.endswith(("/", "\\")) or path.is_dir():
+            return path / filename
+        return path
+
+    if save:
+        return DEFAULT_EXPORT_DIR / filename
+
+    return None
 
 
 def _read_url_from_input(stdin: TextIO, stderr: TextIO) -> str:
@@ -196,6 +241,13 @@ def main(
         return 1
 
     output_format = _resolve_output_format(args.format, args.output)
+    output_path = _resolve_output_path(
+        args.output,
+        args.save,
+        playlist.name,
+        playlist.playlist_id,
+        output_format,
+    )
     rendered = format_playlist(
         playlist,
         output_format,
@@ -206,16 +258,16 @@ def main(
         compact=args.compact,
     )
 
-    if args.output is not None:
+    if output_path is not None:
         try:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(rendered, encoding="utf-8")
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(rendered, encoding="utf-8")
         except OSError as exc:
-            err_stream.write(f"Error: Could not write to '{args.output}': {exc}\n")
+            err_stream.write(f"Error: Could not write to '{output_path}': {exc}\n")
             return 1
         if not args.quiet:
             err_stream.write(
-                f"Wrote {len(playlist.tracks)} tracks ({output_format}) to {args.output}\n"
+                f"Wrote {len(playlist.tracks)} tracks ({output_format}) to {output_path}\n"
             )
     else:
         out_stream.write(rendered)

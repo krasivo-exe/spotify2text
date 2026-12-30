@@ -75,6 +75,42 @@ class TestCli(unittest.TestCase):
             self.assertIn("Weightless", content)
             self.assertIn("at most 100 tracks", err.getvalue())
 
+    def test_save_flag_and_plaintext_alias(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            export_dir = Path(tmp) / "exports"
+            with (
+                mock.patch("spotify2text.cli.fetch_playlist", return_value=_mock_playlist()),
+                mock.patch("spotify2text.cli.DEFAULT_EXPORT_DIR", export_dir),
+            ):
+                code = main(
+                    ["37i9dQZF1DXcBWIGoYBM5M", "-f", "plaintext", "--save"],
+                    stdout=out,
+                    stderr=err,
+                )
+
+            self.assertEqual(code, 0)
+            saved = export_dir / "focus-flow.txt"
+            self.assertTrue(saved.is_file())
+            self.assertIn("1. Marconi Union - Weightless", saved.read_text(encoding="utf-8"))
+            self.assertIn("focus-flow.txt", err.getvalue())
+
+    def test_output_directory_auto_names_file(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            target_dir = str(Path(tmp) / "out") + "/"
+            with mock.patch("spotify2text.cli.fetch_playlist", return_value=_mock_playlist()):
+                code = main(
+                    ["37i9dQZF1DXcBWIGoYBM5M", "-f", "json", "-o", target_dir],
+                    stdout=out,
+                    stderr=err,
+                )
+
+            self.assertEqual(code, 0)
+            saved = Path(tmp) / "out" / "focus-flow.json"
+            self.assertTrue(saved.is_file())
+            self.assertEqual(json.loads(saved.read_text(encoding="utf-8"))["name"], "Focus Flow")
+
     def test_missing_url_returns_exit_2(self) -> None:
         inp, out, err = io.StringIO(""), io.StringIO(), io.StringIO()
         code = main([], stdin=inp, stdout=out, stderr=err)

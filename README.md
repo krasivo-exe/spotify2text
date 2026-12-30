@@ -93,10 +93,17 @@ You can pass any of the following to `spotify2text`:
 # 1. Print readable numbered text to stdout (default)
 python3 -m spotify2text "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
 
-# 2. Save to CSV, JSON, or TXT (format is auto-inferred from file extension)
-python3 -m spotify2text "<url>" -o playlist.csv
-python3 -m spotify2text "<url>" -o playlist.json
-python3 -m spotify2text "<url>" -o playlist.txt
+# 2. Save straight to the git-ignored exports/ folder (auto-named from playlist title)
+python3 -m spotify2text "<url>" --save                   # exports/<playlist-name>.txt
+python3 -m spotify2text "<url>" -f plaintext --save      # exports/<playlist-name>.txt
+python3 -m spotify2text "<url>" -f csv --save            # exports/<playlist-name>.csv
+python3 -m spotify2text "<url>" -f json --save           # exports/<playlist-name>.json
+
+# 3. Or specify a custom file path or directory (format auto-inferred from extension)
+python3 -m spotify2text "<url>" -o exports/playlist.csv
+python3 -m spotify2text "<url>" -o exports/playlist.json
+python3 -m spotify2text "<url>" -o exports/playlist.txt
+python3 -m spotify2text "<url>" -f csv -o exports/
 
 # 3. Print JSON or CSV directly to stdout
 python3 -m spotify2text "<url>" -f json
@@ -129,8 +136,9 @@ When using `--template`, the following placeholders are available:
 | Flag | Description |
 | :--- | :--- |
 | `url` | Spotify playlist URL, URI, short link, or ID (omit to prompt interactively or read stdin). |
-| `-f, --format {text,txt,json,csv}` | Output format (defaults to extension of `-o`, otherwise `text`). |
-| `-o, --output PATH` | Write output to a file instead of stdout. |
+| `-f, --format {text,txt,plaintext,json,csv}` | Output format (defaults to extension of `-o`, otherwise `text`). |
+| `-o, --output PATH` | Write output to a file (or directory for auto-naming) instead of stdout. |
+| `-s, --save` | Save output to the git-ignored `exports/` folder named after the playlist. |
 | `--plain` | Text mode: omit header and track numbers (`Artist - Title` per line). |
 | `--no-header` | Omit the playlist header (text) or column header row (CSV). |
 | `--urls` | Text mode: append each track's Spotify URL. |
@@ -245,6 +253,7 @@ All local secret and config file locations are excluded in [`.gitignore`](.gitig
 - `.env` and `.env.*` (only the empty `.env.example` template is tracked)
 - `.spotify2text.json`, `config.json`, `config.local.*`, `secrets.*`, `credentials.json`, `.credentials/`
 - `*.key`, `*.secret`, `*.pem`
+- Exported playlist directories: `exports/` and `output/`
 
 ---
 
