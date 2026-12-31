@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>spotify2text — Playlist Converter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Jost:wght@400;500;600;700&family=Michroma&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="crt-overlay" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="scanimate-lockup">
+          <h1 class="wordmark" data-text="spotify2text">spotify2text</h1>
+          <svg class="tape-stripes" viewBox="0 0 640 16" preserveAspectRatio="none" aria-hidden="true">
+            <line class="stripe stripe-1" x1="0" y1="2" x2="640" y2="2" />
+            <line class="stripe stripe-2" x1="40" y1="6" x2="600" y2="6" />
+            <line class="stripe stripe-3" x1="80" y1="10" x2="560" y2="10" />
+            <line class="stripe stripe-4" x1="120" y1="14" x2="520" y2="14" />
+          </svg>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Main Paste / Convert Deck -->
+      <section class="card input-card">
+        <form id="convertForm" class="input-row">
+          <label for="playlistUrl" class="sr-only">Spotify playlist URL, URI, or ID</label>
+          <input
+            id="playlistUrl"
+            type="text"
+            placeholder="https://open.spotify.com/playlist/... or spotify:playlist:..."
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <select id="sourceSelect" aria-label="Data source" title="Data source">
+            <option value="auto" selected>Auto</option>
+            <option value="embed">Public Embed</option>
+            <option value="api">Spotify API</option>
+          </select>
+          <button id="convertBtn" type="submit" class="btn btn-primary">
+            <span class="btn-label">Convert</span>
+          </button>
+        </form>
+        <p class="hint">
+          Supports share links, <code>/intl-*</code>, <code>spotify:playlist:</code> URIs, short links, and bare 22-character IDs.
+        </p>
+      </section>
+
+      <div class="settings-bar">
+        <button
+          id="settingsToggleBtn"
+          type="button"
+          class="btn btn-switch"
+          aria-expanded="false"
+          aria-controls="settingsPanel"
+        >
+          <span id="settingsLed" class="led led-amber" aria-hidden="true"></span>
+          <span>Settings</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Settings, Tutorial & About Drawer -->
+      <section id="settingsPanel" class="card settings-card hidden" aria-label="Settings">
+        <div class="settings-header">
+          <div>
+            <h2 class="section-title">Spotify API Configuration</h2>
+            <p id="settingsStatusLine" class="settings-status">Checking credential status…</p>
+          </div>
+          <button id="closeSettingsBtn" type="button" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+
+        <div class="settings-grid">
+          <form id="settingsForm" class="settings-form">
+            <div class="field">
+              <label for="cfgClientId">Client ID</label>
+              <input
+                id="cfgClientId"
+                type="text"
+                placeholder="Paste Spotify Client ID"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+
+            <div class="field">
+              <label for="cfgClientSecret">Client Secret</label>
+              <input
+                id="cfgClientSecret"
+                type="password"
+                placeholder="Paste Spotify Client Secret"
+                autocomplete="new-password"
+              />
+            </div>
+
+            <div class="field">
+              <label for="cfgAccessToken">
+                OAuth Access Token <span class="field-optional">(optional · private playlists)</span>
+              </label>
+              <input
+                id="cfgAccessToken"
+                type="password"
+                placeholder="Optional Bearer token with playlist-read-private"
+                autocomplete="new-password"
+              />
+            </div>
+
+            <div class="settings-actions">
+              <button id="saveSettingsBtn" type="submit" class="btn btn-primary">Save to .env</button>
+              <button id="clearSettingsBtn" type="button" class="btn btn-ghost">Clear Saved Keys</button>
+            </div>
+            <p class="settings-note">
+              Saved locally to your git-ignored <code>.env</code> file (<code>chmod 600</code>). Existing secrets are never sent back to the browser—leave a field blank to keep its current value.
+            </p>
+          </form>
+
+          <aside class="tutorial-box">
+            <h3 class="tutorial-title">Setup Tutorial</h3>
+            <p class="tutorial-intro">
+              Public playlists up to <strong>100 tracks</strong> work zero-setup. Configure Spotify Web API keys to unlock <strong>&gt;100 tracks</strong>, album names, and release dates.
+            </p>
+            <ol class="tutorial-steps">
+              <li>
+                Open the
+                <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">
+                  Spotify Developer Dashboard
+                </a>
+                and click <strong>Create app</strong>.
+              </li>
+              <li>
+                Enter any app name, set the Redirect URI to <code>http://127.0.0.1:8888/callback</code>
+                <em>(Spotify requires <code>127.0.0.1</code>, not <code>localhost</code>)</em>, and check <strong>Web API</strong>.
+              </li>
+              <li>
+                Open <strong>Settings</strong> in your new app and copy the <strong>Client ID</strong> and <strong>Client Secret</strong>.
+              </li>
+              <li>
+                Paste them on the left and hit <strong>Save to .env</strong>. Auto mode will immediately use the Web API and fall back to public embed for editorial playlists.
+              </li>
+            </ol>
+          </aside>
+        </div>
+
+        <div class="about-box">
+          <span class="about-label">About</span>
+          <span class="about-text">spotify2text · Zero-dependency Spotify playlist converter · GPL-3.0</span>
+          <span id="versionBadge" class="version-tag">v0.2.0</span>
+        </div>
+      </section>
+
+      <div id="errorBanner" class="banner banner-error hidden" role="alert"></div>
+      <div id="warningBanner" class="banner banner-warning hidden" role="status"></div>
+
+      <!-- Output Console -->
+      <section id="resultSection" class="hidden">
+        <div class="card summary-card">
+          <div class="summary-main">
+            <h2 id="playlistTitle">Playlist Name</h2>
+            <p id="playlistMeta" class="summary-meta"></p>
+          </div>
+          <div class="summary-actions">
+            <a id="playlistExternalLink" class="btn btn-secondary" href="#" target="_blank" rel="noopener noreferrer">
+              Open in Spotify ↗
+            </a>
+          </div>
+        </div>
+
+        <div class="card output-card">
+          <div class="toolbar">
+            <div class="tabs" role="tablist" aria-label="Output format">
+              <button class="tab active" data-tab="table" role="tab" aria-selected="true">Table</button>
+              <button class="tab" data-tab="text" role="tab" aria-selected="false">Plain Text</button>
+              <button class="tab" data-tab="json" role="tab" aria-selected="false">JSON</button>
+              <button class="tab" data-tab="csv" role="tab" aria-selected="false">CSV</button>
+            </div>
+            <div class="action-buttons">
+              <button id="copyBtn" type="button" class="btn btn-secondary">Copy</button>
+              <button id="downloadBtn" type="button" class="btn btn-secondary">Download</button>
+              <button id="saveBtn" type="button" class="btn btn-primary">Save to exports/</button>
+            </div>
+          </div>
+
+          <div id="tableControls" class="sub-toolbar">
+            <input
+              id="tableFilter"
+              type="search"
+              placeholder="Filter tracks by title, artist, or album…"
+              autocomplete="off"
+            />
+            <span id="filterCount" class="muted"></span>
+          </div>
+
+          <div id="textControls" class="sub-toolbar hidden">
+            <label class="checkbox-label">
+              <input id="optPlain" type="checkbox" />
+              Plain (Artist - Title)
+            </label>
+            <label class="checkbox-label">
+              <input id="optHeader" type="checkbox" checked />
+              Include header
+            </label>
+            <label class="checkbox-label">
+              <input id="optUrls" type="checkbox" />
+              Include track URLs
+            </label>
+            <input
+              id="optTemplate"
+              type="text"
+              class="template-input"
+              placeholder="Custom template, e.g. {position}. {title} by {artists} [{duration}]"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+
+          <div id="jsonControls" class="sub-toolbar hidden">
+            <label class="checkbox-label">
+              <input id="optCompact" type="checkbox" />
+              Compact (single-line JSON)
+            </label>
+          </div>
+
+          <div id="csvControls" class="sub-toolbar hidden">
+            <label class="checkbox-label">
+              <input id="optCsvHeader" type="checkbox" checked />
+              Include column header row
+            </label>
+          </div>
+
+          <div id="tableView" class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="col-num">#</th>
+                  <th>Title</th>
+                  <th>Artist</th>
+                  <th class="col-album">Album</th>
+                  <th class="col-dur">Duration</th>
+                  <th class="col-link">Link</th>
+                </tr>
+              </thead>
+              <tbody id="trackTableBody"></tbody>
+            </table>
+          </div>
+
+          <div id="codeView" class="code-wrap hidden">
+            <pre id="codeOutput"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

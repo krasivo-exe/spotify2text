@@ -145,6 +145,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Suppress non-error informational warnings on stderr.",
     )
     parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Launch the local Web UI server instead of running in CLI mode.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Web UI mode: host interface to bind (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="Web UI mode: port to listen on (default: 8765).",
+    )
+    parser.add_argument(
+        "--open",
+        action="store_true",
+        help="Web UI mode: open the browser automatically on startup.",
+    )
+    parser.add_argument(
         "-V",
         "--version",
         action="version",
@@ -209,6 +230,15 @@ def main(
 
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.web:
+        from .web import run_server
+
+        return run_server(
+            host=args.host,
+            port=args.port,
+            open_browser=args.open,
+        )
 
     raw_url = args.url
     if not raw_url:

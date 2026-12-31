@@ -133,3 +133,119 @@ def load_credentials(
         client_id=merged.get(ENV_CLIENT_ID) or None,
         client_secret=merged.get(ENV_CLIENT_SECRET) or None,
     )
+
+
+def mask_value(value: str | None) -> str:
+    """Return a non-sensitive masked preview of an identifier."""
+    if not value:
+        return ""
+    if len(value) <= 8:
+        return "•" * len(value)
+    return f"{value[:4]}••••{value[-4:]}"
+
+
+def get_credentials_status(
+    *,
+    cwd: Path | None = None,
+    user_config_path: Path | None = None,
+) -> dict[str, object]:
+    """Return non-sensitive status metadata about configured Spotify credentials."""
+    work_dir = cwd if cwd is not None else Path.cwd()
+    user_cfg = user_config_path if user_config_path is not None else default_user_config_path()
+
+    creds = load_credentials(cwd=work_dir, user_config_path=user_cfg)
+
+    sources: list[str] = []
+    if any(os.environ.get(k) for k in (ENV_ACCESS_TOKEN, ENV_CLIENT_ID, ENV_CLIENT_SECRET)):
+        sources.append("environment")
+    if parse_dotenv_file(work_dir / ".env"):
+        sources.append(".env")
+    if _read_json_config(work_dir / ".spotify2text.json"):
+        sources.append(".spotify2text.json")
+    if _read_json_config(user_cfg):
+        sources.append(str(user_cfg))
+
+    return {
+        "has_api_credentials": creds.has_credentials,
+        "has_client_id": bool(creds.client_id),
+        "has_client_secret": bool(creds.client_secret),
+        "has_access_token": bool(creds.access_token),
+        "client_id_masked": mask_value(creds.client_id),
+        "sources": sources,
+    }
+
+
+def save_dotenv_credentials(
+    env_path: Path,
+    *,
+    client_id: str | None = None,
+    client_secret: str | None = None,
+    access_token: str | None = None,
+    clear: bool = False,
+) -> Path:
+    """Update Spotify credential entries in a local git-ignored .env file.
+
+    Preserves unrelated lines/comments. Pass `clear=True` to remove all Spotify
+    credential keys, or pass empty string `""` for a specific key to unset it;
+    pass `None` to leave an existing key untouched.
+    """
+    managed_keys = (ENV_CLIENT_ID, ENV_CLIENT_SECRET, ENV_ACCESS_TOKEN)
+    existing_lines: list[str] = []
+    if env_path.is_file():
+        try:
+            existing_lines = env_path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            existing_lines = []
+
+    if clear:
+        updates: dict[str, str | None] = {k: "" for k in managed_keys}
+    else:
+        updates = {
+            ENV_CLIENT_ID: client_id,
+            ENV_CLIENT_SECRET: client_secret,
+            ENV_ACCESS_TOKEN: access_token,
+        }
+
+    # Preserve existing values for keys passed as None
+    current_vals = parse_dotenv_file(env_path)
+    final_vals: dict[str, str] = {}
+    for key in managed_keys:
+        incoming = updates[key]
+        if incoming is None:
+            if key in current_vals:
+                final_vals[key] = current_vals[key]
+        else:
+            cleaned = incoming.strip().replace("\r", "").replace("\n", "")
+            if cleaned:
+                final_vals[key] = cleaned
+
+    # Filter out old managed key lines while preserving comments & unrelated vars
+    kept_lines: list[str] = []
+    for line in existing_lines:
+        stripped = line.strip()
+        if stripped.startswith("export "):
+            stripped = stripped[len("export ") :].strip()
+        key_name = stripped.split("=", 1)[0].strip() if "=" in stripped and not stripped.startswith("#") else ""
+        if key_name in managed_keys:
+            continue
+        kept_lines.append(line)
+
+    # Strip trailing blank lines cleanly before appending updated values
+    while kept_lines and not kept_lines[-1].strip():
+        kept_lines.pop()
+
+    if kept_lines and final_vals:
+        kept_lines.append("")
+
+    for key in managed_keys:
+        if key in final_vals:
+            kept_lines.append(f"{key}={final_vals[key]}")
+
+    content = ("\n".join(kept_lines) + "\n") if kept_lines else ""
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    env_path.write_text(content, encoding="utf-8")
+    try:
+        os.chmod(env_path, 0o600)
+    except OSError:
+        pass
+    return env_path

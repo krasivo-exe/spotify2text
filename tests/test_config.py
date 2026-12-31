@@ -9,7 +9,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from spotify2text.config import load_credentials, parse_dotenv_file
+from spotify2text.config import (
+    get_credentials_status,
+    load_credentials,
+    parse_dotenv_file,
+    save_dotenv_credentials,
+)
 
 
 class TestConfig(unittest.TestCase):
@@ -67,6 +72,40 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(creds.client_secret, "from_env")  # env beats local json & user_cfg
             self.assertEqual(creds.client_id, "from_dotenv")  # .env beats local json & user_cfg
             self.assertTrue(creds.has_credentials)
+
+    def test_save_and_clear_dotenv_credentials_preserves_other_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = Path(tmp)
+            env_path = work_dir / ".env"
+            env_path.write_text("# My local config\nCUSTOM_VAR=keep_me\n", encoding="utf-8")
+
+            save_dotenv_credentials(
+                env_path,
+                client_id="1234567890abcdef",
+                client_secret="super_secret_value",
+            )
+            content = env_path.read_text(encoding="utf-8")
+            self.assertIn("CUSTOM_VAR=keep_me", content)
+            self.assertIn("SPOTIFY_CLIENT_ID=1234567890abcdef", content)
+            self.assertIn("SPOTIFY_CLIENT_SECRET=super_secret_value", content)
+
+            with mock.patch.dict(os.environ, {}, clear=True):
+                status = get_credentials_status(cwd=work_dir, user_config_path=work_dir / "none.json")
+            self.assertTrue(status["has_api_credentials"])
+            self.assertEqual(status["client_id_masked"], "1234••••cdef")
+            self.assertIn(".env", status["sources"])
+
+            # Partial update keeps client_id when passed None
+            save_dotenv_credentials(env_path, access_token="oauth_tok")
+            parsed = parse_dotenv_file(env_path)
+            self.assertEqual(parsed["SPOTIFY_CLIENT_ID"], "1234567890abcdef")
+            self.assertEqual(parsed["SPOTIFY_ACCESS_TOKEN"], "oauth_tok")
+
+            # Clear removes Spotify keys while keeping CUSTOM_VAR
+            save_dotenv_credentials(env_path, clear=True)
+            after_clear = env_path.read_text(encoding="utf-8")
+            self.assertIn("CUSTOM_VAR=keep_me", after_clear)
+            self.assertNotIn("SPOTIFY_CLIENT_SECRET", after_clear)
 
 
 if __name__ == "__main__":

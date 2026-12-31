@@ -9,6 +9,7 @@ Convert any Spotify playlist link, URI, short link, or ID into **plain text**, *
 - [Why spotify2text?](#why-spotify2text)
 - [How It Works](#how-it-works)
 - [Quick Start](#quick-start)
+- [Web UI (Phase 2)](#web-ui-phase-2)
 - [Supported Link Formats](#supported-link-formats)
 - [CLI Usage & Examples](#cli-usage--examples)
 - [CLI Options Reference](#cli-options-reference)
@@ -67,7 +68,35 @@ python3 -m spotify2text
 ```bash
 pip install -e .
 spotify2text "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+spotify2text-web --open
 ```
+
+---
+
+## Web UI (Phase 2)
+
+Launch the zero-dependency local Web UI in your browser:
+
+```bash
+# Start on http://127.0.0.1:8765
+python3 -m spotify2text --web
+
+# Or specify port and auto-open your browser
+python3 -m spotify2text --web --port 8765 --open
+
+# Equivalent module entry point
+python3 -m spotify2text.web --open
+```
+
+### Web UI Features
+- **Instant Paste & Convert**: Paste any Spotify playlist link, URI, short link, or ID and switch between **Auto**, **Public Embed**, and **Spotify API** modes.
+- **Interactive Views**:
+  - **Table**: Live search/filter across title, artist, and album, with duration, explicit tags, and direct Spotify links.
+  - **Plain Text**: Live toggles for `Plain (Artist - Title)`, header visibility, track URLs, and custom `{template}` strings.
+  - **JSON**: Pretty-printed or single-line `--compact` toggle.
+  - **CSV**: Toggleable column header row.
+- **One-Click Actions**: **Copy** to clipboard, **Download** (`.txt`/`.json`/`.csv`), or **Save to `exports/`** (writes straight to your git-ignored `exports/` folder).
+- **In-App Settings & Setup Tutorial**: Expand the **Settings** drawer beneath the input bar to check API mode, save/clear Spotify Web API credentials directly to your git-ignored `.env` (`chmod 600`, without ever sending secrets back to the browser), follow the built-in Spotify Developer setup walkthrough, and check version info in **About**.
 
 ---
 
@@ -150,6 +179,10 @@ When using `--template`, the following placeholders are available:
 | `--client-secret SECRET` | Spotify Web API Client Secret. |
 | `--timeout SECONDS` | HTTP timeout in seconds (default: `15`). |
 | `-q, --quiet` | Suppress non-error informational notes on stderr. |
+| `--web` | Launch the local Web UI server instead of running in CLI mode. |
+| `--host HOST` | Web UI mode: host interface to bind (default: `127.0.0.1`). |
+| `--port PORT` | Web UI mode: port to listen on (default: `8765`). |
+| `--open` | Web UI mode: open the browser automatically on startup. |
 | `-V, --version` | Print version and exit. |
 
 ---
@@ -289,13 +322,19 @@ spotify2text/
 │   ├── fetchers.py          # Public embed & Spotify Web API fetchers
 │   ├── formatters.py        # Text, JSON, and CSV formatters
 │   ├── models.py            # Track & Playlist dataclasses
-│   └── parser.py            # Spotify URL/URI/short-link/ID parser
+│   ├── parser.py            # Spotify URL/URI/short-link/ID parser
+│   ├── web.py               # Zero-dependency local Web UI & JSON API server
+│   └── static/
+│       ├── index.html       # Single-page Web UI markup
+│       ├── style.css        # Cassette-futurist hardware deck styling
+│       └── app.js           # Client-side table filter, live formatters, settings, copy/download/save
 └── tests/
     ├── test_cli.py
     ├── test_config.py
     ├── test_fetchers.py
     ├── test_formatters.py
-    └── test_parser.py
+    ├── test_parser.py
+    └── test_web.py
 ```
 
 ---
@@ -312,8 +351,8 @@ python3 -m unittest discover -s tests -v
 
 ## Roadmap
 
-- **Phase 1 — CLI & Core Library** *(Done)*: Zero-setup public embed + optional Web API, `text`/`json`/`csv` exports, custom templates, `.env`/config loader, unit tests.
-- **Phase 2 — Web UI** *(Next)*: Local browser interface where you paste a Spotify link, preview tracks, switch between Text/JSON/CSV, copy to clipboard, or download the exported file.
+- **Phase 1 — CLI & Core Library** *(v0.1.0 — Done)*: Zero-setup public embed + optional Web API, `text`/`json`/`csv` exports, custom templates, `.env`/config loader, `--save`, unit tests.
+- **Phase 2 — Web UI** *(v0.2.0 — Done)*: Zero-dependency local browser interface (`python3 -m spotify2text --web`) with live searchable track table, Plain Text/JSON/CSV tabs, custom templates, copy to clipboard, file download, and one-click save to git-ignored `exports/`.
 
 ---
 
