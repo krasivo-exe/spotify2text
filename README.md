@@ -2,6 +2,8 @@
 
 Convert any Spotify playlist link, URI, short link, or ID into **plain text**, **JSON**, or **CSV** — built with **zero external dependencies** (pure Python 3.10+ standard library).
 
+> See **[USAGE.md](USAGE.md)** for the full practical guide (CLI recipes, batch exports, LAN/VM access, Spotify API walkthrough, local JSON API reference, and troubleshooting).
+
 ---
 
 ## Table of Contents
@@ -134,21 +136,21 @@ python3 -m spotify2text "<url>" -o exports/playlist.json
 python3 -m spotify2text "<url>" -o exports/playlist.txt
 python3 -m spotify2text "<url>" -f csv -o exports/
 
-# 3. Print JSON or CSV directly to stdout
+# 4. Print JSON or CSV directly to stdout
 python3 -m spotify2text "<url>" -f json
 python3 -m spotify2text "<url>" -f json --compact
 python3 -m spotify2text "<url>" -f csv
 
-# 4. Plain "Artist - Title" lines (great for pasting into converters or LLM prompts)
+# 5. Plain "Artist - Title" lines (great for pasting into converters or LLM prompts)
 python3 -m spotify2text "<url>" --plain
 
-# 5. Include Spotify track URLs
+# 6. Include Spotify track URLs
 python3 -m spotify2text "<url>" --urls
 
-# 6. Custom line template
+# 7. Custom line template
 python3 -m spotify2text "<url>" --template "{position:02d}. {title} by {artists} [{duration}]"
 
-# 7. Pipe a URL from stdin
+# 8. Pipe a URL from stdin
 echo "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M" | python3 -m spotify2text -f csv
 ```
 
@@ -313,7 +315,8 @@ spotify2text/
 ├── .env.example             # Safe template for optional Spotify API credentials
 ├── .gitignore               # Ignores .env, local configs, keys, Python & editor artifacts
 ├── pyproject.toml           # Package metadata & `spotify2text` CLI entry point
-├── README.md                # Full documentation
+├── README.md                # Overview & reference documentation
+├── USAGE.md                 # Practical recipes, LAN/VM guide, JSON API & troubleshooting
 ├── spotify2text/
 │   ├── __init__.py          # Public library exports
 │   ├── __main__.py          # `python3 -m spotify2text` entry point
