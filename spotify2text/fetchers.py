@@ -26,6 +26,20 @@ NEXT_DATA_RE = re.compile(
 )
 
 EMBED_TRACK_LIMIT = 100
+MAX_HTTP_RESPONSE_BYTES = 10 * 1024 * 1024  # 10 MB safety cap
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Restrict HTTP redirects strictly to http/https schemes."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        parsed = urllib.parse.urlparse(newurl)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            raise urllib.error.URLError(f"Blocked redirect to disallowed scheme: {parsed.scheme!r}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SAFE_OPENER = urllib.request.build_opener(_SafeRedirectHandler)
 
 
 class SpotifyFetchError(RuntimeError):
@@ -50,15 +64,24 @@ def _default_http_request(
     method: str = "GET",
     timeout: float = 15.0,
 ) -> tuple[int, str]:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() not in {"http", "https"}:
+        raise SpotifyFetchError(f"Disallowed URL scheme: {parsed.scheme!r}")
+
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _SAFE_OPENER.open(req, timeout=timeout) as resp:
             charset = resp.headers.get_content_charset() or "utf-8"
-            return resp.status, resp.read().decode(charset, errors="replace")
+            raw = resp.read(MAX_HTTP_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_HTTP_RESPONSE_BYTES:
+                raise SpotifyFetchError(
+                    f"Spotify response exceeded {MAX_HTTP_RESPONSE_BYTES // (1024 * 1024)} MB safety limit."
+                )
+            return resp.status, raw.decode(charset, errors="replace")
     except urllib.error.HTTPError as exc:
         body = ""
         try:
-            body = exc.read().decode("utf-8", errors="replace")
+            body = exc.read(65536).decode("utf-8", errors="replace")
         except Exception:
             pass
         return exc.code, body
@@ -443,7 +466,15 @@ def fetch_playlist_api(
                 tracks.append(track)
 
         next_raw = page.get("next")
-        next_url = str(next_raw) if isinstance(next_raw, str) and next_raw else None
+        if isinstance(next_raw, str) and next_raw:
+            parsed_next = urllib.parse.urlparse(next_raw)
+            if parsed_next.scheme.lower() != "https" or parsed_next.netloc.lower() != "api.spotify.com":
+                raise SpotifyFetchError(
+                    f"Refusing to send Spotify Bearer token to unexpected pagination host: {next_raw}"
+                )
+            next_url = next_raw
+        else:
+            next_url = None
 
     return Playlist(
         playlist_id=playlist_id,

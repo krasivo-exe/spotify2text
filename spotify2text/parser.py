@@ -21,8 +21,24 @@ class InvalidSpotifyLinkError(ValueError):
     """Raised when the provided input is not a valid Spotify playlist link or ID."""
 
 
+class _SafeShortLinkRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Ensure short-link redirects stay strictly on http/https."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        parsed = urllib.parse.urlparse(newurl)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            raise urllib.error.URLError(f"Disallowed redirect scheme: {parsed.scheme!r}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SHORT_LINK_OPENER = urllib.request.build_opener(_SafeShortLinkRedirectHandler)
+
+
 def _default_resolve_redirect(url: str, timeout: float = 10.0) -> str:
     """Resolve a shortened Spotify link to its destination URL."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() not in {"http", "https"}:
+        raise InvalidSpotifyLinkError(f"Disallowed URL scheme in '{url}'.")
     req = urllib.request.Request(
         url,
         headers={
@@ -34,7 +50,7 @@ def _default_resolve_redirect(url: str, timeout: float = 10.0) -> str:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _SHORT_LINK_OPENER.open(req, timeout=timeout) as resp:
             return resp.geturl()
     except urllib.error.URLError as exc:
         raise InvalidSpotifyLinkError(f"Could not resolve short Spotify link '{url}': {exc}") from exc

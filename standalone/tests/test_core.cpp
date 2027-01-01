@@ -162,6 +162,21 @@ void test_embed_html_and_formatters() {
     CHECK(from_json.source == "offline-json");
     CHECK(from_json.tracks.size() == 2);
 
+    // Oversized offline file (> 16 MB) is rejected cleanly
+    fs::path huge_file = tmp_dir / "huge.html";
+    {
+        std::ofstream f3(huge_file, std::ios::binary);
+        f3.seekp((16 * 1024 * 1024) + 16);
+        f3.put('x');
+    }
+    bool rejected_huge = false;
+    try {
+        (void)s2t::load_offline_file(huge_file.string());
+    } catch (const s2t::EmbedParseError&) {
+        rejected_huge = true;
+    }
+    CHECK(rejected_huge);
+
     fs::remove_all(tmp_dir);
 }
 

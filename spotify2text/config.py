@@ -243,9 +243,23 @@ def save_dotenv_credentials(
 
     content = ("\n".join(kept_lines) + "\n") if kept_lines else ""
     env_path.parent.mkdir(parents=True, exist_ok=True)
-    env_path.write_text(content, encoding="utf-8")
+    # Create temp file with restrictive 0600 permissions before writing any secret,
+    # then atomically replace the target .env file (eliminates TOCTOU chmod window).
+    tmp_path = env_path.with_name(f".{env_path.name}.tmp.{os.getpid()}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(tmp_path, flags, 0o600)
     try:
-        os.chmod(env_path, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, env_path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return env_path

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -285,13 +286,27 @@ Playlist parse_offline_json(std::string_view json_text) {
 }
 
 Playlist load_offline_file(const std::string& file_path) {
+    constexpr std::uintmax_t kMaxOfflineFileBytes = 16 * 1024 * 1024;  // 16 MB safety cap
+    std::error_code ec;
+    auto file_size = std::filesystem::file_size(file_path, ec);
+    if (!ec && file_size > kMaxOfflineFileBytes) {
+        throw EmbedParseError("File exceeds 16 MB safety limit: " + file_path);
+    }
+
     std::ifstream in(file_path, std::ios::binary);
     if (!in) {
         throw EmbedParseError("Could not open file: " + file_path);
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    std::string content = ss.str();
+    std::string content;
+    content.reserve(ec ? 0 : static_cast<size_t>(file_size));
+    char buf[8192];
+    while (in.read(buf, sizeof(buf)) || in.gcount() > 0) {
+        size_t got = static_cast<size_t>(in.gcount());
+        if (content.size() + got > kMaxOfflineFileBytes) {
+            throw EmbedParseError("File exceeds 16 MB safety limit: " + file_path);
+        }
+        content.append(buf, got);
+    }
 
     // Trim leading BOM / whitespace to inspect content type
     size_t i = 0;

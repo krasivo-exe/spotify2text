@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -30,7 +31,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char* kAppVersion = "1.1.0";
+constexpr const char* kAppVersion = "1.1.1";
 
 std::string to_lower_copy(std::string_view s) {
     std::string out(s);
@@ -64,50 +65,52 @@ struct AppState {
     bool output_dirty = true;
 };
 
-void start_url_fetch(AppState& st, std::string raw_url) {
+void start_url_fetch(const std::shared_ptr<AppState>& st, std::string raw_url) {
     {
-        std::lock_guard<std::mutex> lock(st.mu);
-        if (st.busy) return;
-        st.busy = true;
-        st.error_msg.clear();
-        st.warning_msg.clear();
-        st.status_toast = "Fetching playlist embed...";
+        std::lock_guard<std::mutex> lock(st->mu);
+        if (st->busy) return;
+        st->busy = true;
+        st->error_msg.clear();
+        st->warning_msg.clear();
+        st->status_toast = "Fetching playlist embed...";
     }
 
-    std::thread([&st, url = std::move(raw_url)]() {
+    // Capture shared_ptr by value so AppState safely outlives the window if
+    // the user closes the app while a network request is still in flight.
+    std::thread([st, url = std::move(raw_url)]() {
         try {
             s2t::Playlist pl = s2t::fetch_playlist_embed(url, 15);
-            std::lock_guard<std::mutex> lock(st.mu);
-            st.warning_msg = pl.truncated
-                                 ? "Public embed returns at most 100 tracks (zero-API standalone mode)."
-                                 : "";
-            st.playlist = std::move(pl);
-            st.output_dirty = true;
-            st.status_toast = "Loaded playlist.";
-            st.busy = false;
+            std::lock_guard<std::mutex> lock(st->mu);
+            st->warning_msg = pl.truncated
+                                  ? "Public embed returns at most 100 tracks (zero-API standalone mode)."
+                                  : "";
+            st->playlist = std::move(pl);
+            st->output_dirty = true;
+            st->status_toast = "Loaded playlist.";
+            st->busy = false;
         } catch (const std::exception& exc) {
-            std::lock_guard<std::mutex> lock(st.mu);
-            st.error_msg = exc.what();
-            st.status_toast.clear();
-            st.busy = false;
+            std::lock_guard<std::mutex> lock(st->mu);
+            st->error_msg = exc.what();
+            st->status_toast.clear();
+            st->busy = false;
         }
     }).detach();
 }
 
-void load_local_file_offline(AppState& st, const std::string& path) {
-    std::lock_guard<std::mutex> lock(st.mu);
-    st.error_msg.clear();
-    st.warning_msg.clear();
+void load_local_file_offline(const std::shared_ptr<AppState>& st, const std::string& path) {
+    std::lock_guard<std::mutex> lock(st->mu);
+    st->error_msg.clear();
+    st->warning_msg.clear();
     try {
         s2t::Playlist pl = s2t::load_offline_file(path);
-        st.warning_msg = pl.truncated
-                             ? "Source file contained the first 100 tracks from Spotify's embed."
-                             : "";
-        st.playlist = std::move(pl);
-        st.output_dirty = true;
-        st.status_toast = "Loaded offline file: " + path;
+        st->warning_msg = pl.truncated
+                              ? "Source file contained the first 100 tracks from Spotify's embed."
+                              : "";
+        st->playlist = std::move(pl);
+        st->output_dirty = true;
+        st->status_toast = "Loaded offline file: " + path;
     } catch (const std::exception& exc) {
-        st.error_msg = exc.what();
+        st->error_msg = exc.what();
     }
 }
 
@@ -140,10 +143,15 @@ const char* active_format_label(int tab) {
 
 bool save_export_file(const s2t::Playlist& pl, int tab, const std::string& content, std::string& out_path, std::string& err) {
     try {
-        fs::path dir = fs::path("exports");
+        fs::path dir = fs::absolute(fs::path("exports")).lexically_normal();
         fs::create_directories(dir);
         std::string stem = s2t::slugify_filename(pl.name, pl.playlist_id.empty() ? "playlist" : pl.playlist_id);
-        fs::path dest = dir / (stem + active_extension(tab));
+        fs::path dest = (dir / (stem + active_extension(tab))).lexically_normal();
+        // Defense-in-depth containment check inside exports/
+        if (dest.parent_path() != dir) {
+            err = "Blocked export outside exports/ directory.";
+            return false;
+        }
         std::ofstream out(dest, std::ios::binary | std::ios::trunc);
         if (!out) {
             err = "Could not open file for writing: " + dest.string();
@@ -151,7 +159,7 @@ bool save_export_file(const s2t::Playlist& pl, int tab, const std::string& conte
         }
         out.write(content.data(), static_cast<std::streamsize>(content.size()));
         out.close();
-        out_path = dest.string();
+        out_path = (fs::path("exports") / dest.filename()).string();
         return true;
     } catch (const std::exception& exc) {
         err = exc.what();
@@ -207,7 +215,7 @@ int main(int argc, char** argv) {
     ImGui_ImplSDL2_InitForOpenGL(window, gl_ctx);
     ImGui_ImplOpenGL3_Init(glsl_version);
 
-    AppState st;
+    auto st = std::make_shared<AppState>();
     bool running = true;
 
     while (running) {
@@ -223,7 +231,7 @@ int main(int argc, char** argv) {
             } else if (ev.type == SDL_DROPFILE) {
                 // Drag-and-drop a saved .html or .json file directly onto the window!
                 if (ev.drop.file) {
-                    std::snprintf(st.file_buf, sizeof(st.file_buf), "%s", ev.drop.file);
+                    std::snprintf(st->file_buf, sizeof(st->file_buf), "%s", ev.drop.file);
                     load_local_file_offline(st, ev.drop.file);
                     SDL_free(ev.drop.file);
                 }
@@ -247,19 +255,22 @@ int main(int argc, char** argv) {
 
         s2t::gui::draw_cassette_header();
 
-        // Snapshot shared async state
+        // Snapshot shared async state safely under mutex (including output_dirty)
         bool busy_now = false;
+        bool dirty_now = false;
         std::optional<s2t::Playlist> current_pl;
         std::string err_copy;
         std::string warn_copy;
         std::string toast_copy;
         {
-            std::lock_guard<std::mutex> lock(st.mu);
-            busy_now = st.busy;
-            current_pl = st.playlist;
-            err_copy = st.error_msg;
-            warn_copy = st.warning_msg;
-            toast_copy = st.status_toast;
+            std::lock_guard<std::mutex> lock(st->mu);
+            busy_now = st->busy;
+            dirty_now = st->output_dirty;
+            st->output_dirty = false;
+            current_pl = st->playlist;
+            err_copy = st->error_msg;
+            warn_copy = st->warning_msg;
+            toast_copy = st->status_toast;
         }
 
         // ---- Input Deck ----
@@ -273,12 +284,12 @@ int main(int argc, char** argv) {
             bool enter_url = ImGui::InputTextWithHint(
                 "##url",
                 "https://open.spotify.com/playlist/... or spotify:playlist:...",
-                st.url_buf,
-                sizeof(st.url_buf),
+                st->url_buf,
+                sizeof(st->url_buf),
                 ImGuiInputTextFlags_EnterReturnsTrue);
 
             ImGui::SameLine();
-            ImGui::BeginDisabled(busy_now || st.url_buf[0] == '\0');
+            ImGui::BeginDisabled(busy_now || st->url_buf[0] == '\0');
             ImGui::PushStyleColor(ImGuiCol_Button, s2t::gui::kOrange);
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, s2t::gui::kOrangeHi);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.04f, 0.02f, 1.0f));
@@ -286,8 +297,8 @@ int main(int argc, char** argv) {
             ImGui::PopStyleColor(3);
             ImGui::EndDisabled();
 
-            if ((enter_url || click_convert) && !busy_now && st.url_buf[0] != '\0') {
-                start_url_fetch(st, st.url_buf);
+            if ((enter_url || click_convert) && !busy_now && st->url_buf[0] != '\0') {
+                start_url_fetch(st, st->url_buf);
             }
 
             ImGui::Spacing();
@@ -296,16 +307,16 @@ int main(int argc, char** argv) {
             bool enter_file = ImGui::InputTextWithHint(
                 "##offline_file",
                 "/path/to/playlist.html or /path/to/export.json",
-                st.file_buf,
-                sizeof(st.file_buf),
+                st->file_buf,
+                sizeof(st->file_buf),
                 ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SameLine();
-            ImGui::BeginDisabled(busy_now || st.file_buf[0] == '\0');
+            ImGui::BeginDisabled(busy_now || st->file_buf[0] == '\0');
             bool click_load = ImGui::Button("LOAD FILE", ImVec2(btn_w, 0));
             ImGui::EndDisabled();
 
-            if ((enter_file || click_load) && !busy_now && st.file_buf[0] != '\0') {
-                load_local_file_offline(st, st.file_buf);
+            if ((enter_file || click_load) && !busy_now && st->file_buf[0] != '\0') {
+                load_local_file_offline(st, st->file_buf);
             }
         }
         ImGui::EndChild();
@@ -333,19 +344,19 @@ int main(int argc, char** argv) {
             ImGui::TextColored(s2t::gui::kAmber, "  [%s]", meta.c_str());
 
             // Action buttons row
-            if (st.output_dirty) {
-                st.cached_output = render_active_export(st, pl);
-                st.output_dirty = false;
+            if (dirty_now) {
+                st->cached_output = render_active_export(*st, pl);
+                dirty_now = false;
             }
 
-            std::string copy_label = std::string("COPY ") + active_format_label(st.active_tab);
-            std::string save_label = std::string("SAVE TO EXPORTS/") + active_extension(st.active_tab);
+            std::string copy_label = std::string("COPY ") + active_format_label(st->active_tab);
+            std::string save_label = std::string("SAVE TO EXPORTS/") + active_extension(st->active_tab);
 
             ImGui::PushStyleColor(ImGuiCol_Text, s2t::gui::kTeal);
             if (ImGui::Button(copy_label.c_str())) {
-                SDL_SetClipboardText(st.cached_output.c_str());
-                std::lock_guard<std::mutex> lock(st.mu);
-                st.status_toast = std::string("Copied ") + active_format_label(st.active_tab) + " to clipboard.";
+                SDL_SetClipboardText(st->cached_output.c_str());
+                std::lock_guard<std::mutex> lock(st->mu);
+                st->status_toast = std::string("Copied ") + active_format_label(st->active_tab) + " to clipboard.";
             }
             ImGui::PopStyleColor();
 
@@ -356,13 +367,13 @@ int main(int argc, char** argv) {
             if (ImGui::Button(save_label.c_str())) {
                 std::string saved_path;
                 std::string save_err;
-                if (save_export_file(pl, st.active_tab, st.cached_output, saved_path, save_err)) {
-                    std::lock_guard<std::mutex> lock(st.mu);
-                    st.status_toast = "Saved to " + saved_path;
-                    st.error_msg.clear();
+                if (save_export_file(pl, st->active_tab, st->cached_output, saved_path, save_err)) {
+                    std::lock_guard<std::mutex> lock(st->mu);
+                    st->status_toast = "Saved to " + saved_path;
+                    st->error_msg.clear();
                 } else {
-                    std::lock_guard<std::mutex> lock(st.mu);
-                    st.error_msg = save_err;
+                    std::lock_guard<std::mutex> lock(st->mu);
+                    st->error_msg = save_err;
                 }
             }
             ImGui::PopStyleColor(3);
@@ -376,14 +387,14 @@ int main(int argc, char** argv) {
 
             // Output tabs
             if (ImGui::BeginTabBar("##format_tabs")) {
-                int prev_tab = st.active_tab;
+                int prev_tab = st->active_tab;
 
                 if (ImGui::BeginTabItem("TABLE")) {
-                    st.active_tab = 0;
+                    st->active_tab = 0;
                     ImGui::SetNextItemWidth(320.0f);
                     ImGui::InputTextWithHint("##filter", "Filter by title, artist, or album...",
-                                             st.filter_buf, sizeof(st.filter_buf));
-                    std::string q = to_lower_copy(st.filter_buf);
+                                             st->filter_buf, sizeof(st->filter_buf));
+                    std::string q = to_lower_copy(st->filter_buf);
 
                     ImGuiTableFlags tflags = ImGuiTableFlags_RowBg |
                                              ImGuiTableFlags_BordersInnerH |
@@ -426,29 +437,26 @@ int main(int argc, char** argv) {
                 }
 
                 if (ImGui::BeginTabItem("PLAIN TEXT")) {
-                    st.active_tab = 1;
+                    st->active_tab = 1;
                     bool changed = false;
-                    changed |= ImGui::Checkbox("Plain (Artist - Title)", &st.opt_plain);
+                    changed |= ImGui::Checkbox("Plain (Artist - Title)", &st->opt_plain);
                     ImGui::SameLine();
-                    changed |= ImGui::Checkbox("Header", &st.opt_header);
+                    changed |= ImGui::Checkbox("Header", &st->opt_header);
                     ImGui::SameLine();
-                    changed |= ImGui::Checkbox("Track URLs", &st.opt_urls);
+                    changed |= ImGui::Checkbox("Track URLs", &st->opt_urls);
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(300.0f);
                     changed |= ImGui::InputTextWithHint("##tpl", "Custom template: {position}. {title} - {artists}",
-                                                        st.template_buf, sizeof(st.template_buf));
-                    if (changed) st.output_dirty = true;
-
-                    if (st.output_dirty) {
-                        st.cached_output = render_active_export(st, pl);
-                        st.output_dirty = false;
+                                                        st->template_buf, sizeof(st->template_buf));
+                    if (changed || prev_tab != st->active_tab) {
+                        st->cached_output = render_active_export(*st, pl);
                     }
 
                     ImGui::PushStyleColor(ImGuiCol_FrameBg, s2t::gui::kCrtBg);
                     ImGui::PushStyleColor(ImGuiCol_Text, s2t::gui::kCrtText);
                     ImGui::InputTextMultiline("##txt_out",
-                                              st.cached_output.data(),
-                                              st.cached_output.size() + 1,
+                                              st->cached_output.data(),
+                                              st->cached_output.size() + 1,
                                               ImVec2(-1.0f, ImGui::GetContentRegionAvail().y - 28.0f),
                                               ImGuiInputTextFlags_ReadOnly);
                     ImGui::PopStyleColor(2);
@@ -456,19 +464,16 @@ int main(int argc, char** argv) {
                 }
 
                 if (ImGui::BeginTabItem("JSON")) {
-                    st.active_tab = 2;
-                    if (ImGui::Checkbox("Compact JSON", &st.opt_compact)) {
-                        st.output_dirty = true;
-                    }
-                    if (st.output_dirty) {
-                        st.cached_output = render_active_export(st, pl);
-                        st.output_dirty = false;
+                    st->active_tab = 2;
+                    bool changed = ImGui::Checkbox("Compact JSON", &st->opt_compact);
+                    if (changed || prev_tab != st->active_tab) {
+                        st->cached_output = render_active_export(*st, pl);
                     }
                     ImGui::PushStyleColor(ImGuiCol_FrameBg, s2t::gui::kCrtBg);
                     ImGui::PushStyleColor(ImGuiCol_Text, s2t::gui::kCrtText);
                     ImGui::InputTextMultiline("##json_out",
-                                              st.cached_output.data(),
-                                              st.cached_output.size() + 1,
+                                              st->cached_output.data(),
+                                              st->cached_output.size() + 1,
                                               ImVec2(-1.0f, ImGui::GetContentRegionAvail().y - 28.0f),
                                               ImGuiInputTextFlags_ReadOnly);
                     ImGui::PopStyleColor(2);
@@ -476,27 +481,24 @@ int main(int argc, char** argv) {
                 }
 
                 if (ImGui::BeginTabItem("CSV")) {
-                    st.active_tab = 3;
-                    if (ImGui::Checkbox("Include column header", &st.opt_csv_header)) {
-                        st.output_dirty = true;
-                    }
-                    if (st.output_dirty) {
-                        st.cached_output = render_active_export(st, pl);
-                        st.output_dirty = false;
+                    st->active_tab = 3;
+                    bool changed = ImGui::Checkbox("Include column header", &st->opt_csv_header);
+                    if (changed || prev_tab != st->active_tab) {
+                        st->cached_output = render_active_export(*st, pl);
                     }
                     ImGui::PushStyleColor(ImGuiCol_FrameBg, s2t::gui::kCrtBg);
                     ImGui::PushStyleColor(ImGuiCol_Text, s2t::gui::kCrtText);
                     ImGui::InputTextMultiline("##csv_out",
-                                              st.cached_output.data(),
-                                              st.cached_output.size() + 1,
+                                              st->cached_output.data(),
+                                              st->cached_output.size() + 1,
                                               ImVec2(-1.0f, ImGui::GetContentRegionAvail().y - 28.0f),
                                               ImGuiInputTextFlags_ReadOnly);
                     ImGui::PopStyleColor(2);
                     ImGui::EndTabItem();
                 }
 
-                if (prev_tab != st.active_tab) {
-                    st.output_dirty = true;
+                if (prev_tab != st->active_tab && st->active_tab == 0) {
+                    st->cached_output = render_active_export(*st, pl);
                 }
                 ImGui::EndTabBar();
             }

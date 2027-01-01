@@ -84,6 +84,8 @@ class TestConfig(unittest.TestCase):
                 client_id="1234567890abcdef",
                 client_secret="super_secret_value",
             )
+            mode = env_path.stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600)
             content = env_path.read_text(encoding="utf-8")
             self.assertIn("CUSTOM_VAR=keep_me", content)
             self.assertIn("SPOTIFY_CLIENT_ID=1234567890abcdef", content)

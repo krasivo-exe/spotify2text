@@ -56,6 +56,9 @@ HttpResponse http_get(const std::string& url, int timeout_seconds) {
     if (!WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0, &comps)) {
         throw HttpError("Invalid URL: " + url);
     }
+    if (comps.nScheme != INTERNET_SCHEME_HTTPS && comps.nScheme != INTERNET_SCHEME_HTTP) {
+        throw HttpError("Disallowed URL scheme; only http:// and https:// are permitted.");
+    }
 
     ScopedHInternet session(WinHttpOpen(
         L"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -89,7 +92,8 @@ HttpResponse http_get(const std::string& url, int timeout_seconds) {
         throw HttpError("WinHttpOpenRequest failed.");
     }
 
-    DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    // Disallow HTTPS -> HTTP downgrade redirects
+    DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(request.h, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
 
     const wchar_t* extra_headers =
@@ -123,8 +127,12 @@ HttpResponse http_get(const std::string& url, int timeout_seconds) {
         resp.final_url = url;
     }
 
+    constexpr size_t kMaxHttpResponseBytes = 16 * 1024 * 1024;  // 16 MB safety cap
     DWORD avail = 0;
     while (WinHttpQueryDataAvailable(request.h, &avail) && avail > 0) {
+        if (resp.body.size() + static_cast<size_t>(avail) > kMaxHttpResponseBytes) {
+            throw HttpError("Spotify response exceeded 16 MB safety limit.");
+        }
         std::vector<char> chunk(avail);
         DWORD read_bytes = 0;
         if (!WinHttpReadData(request.h, chunk.data(), avail, &read_bytes) || read_bytes == 0) {

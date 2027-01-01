@@ -13,10 +13,22 @@ constexpr const char* kUserAgent =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+constexpr size_t kMaxHttpResponseBytes = 16 * 1024 * 1024;  // 16 MB safety cap
+
+struct WriteContext {
+    std::string* out = nullptr;
+    bool overflowed = false;
+};
+
 size_t write_cb(char* ptr, size_t size, size_t nmemb, void* userdata) {
-    auto* out = static_cast<std::string*>(userdata);
-    out->append(ptr, size * nmemb);
-    return size * nmemb;
+    auto* ctx = static_cast<WriteContext*>(userdata);
+    size_t bytes = size * nmemb;
+    if (ctx->out->size() + bytes > kMaxHttpResponseBytes) {
+        ctx->overflowed = true;
+        return 0;  // Abort libcurl transfer immediately
+    }
+    ctx->out->append(ptr, bytes);
+    return bytes;
 }
 
 struct CurlGlobal {
@@ -32,6 +44,10 @@ void ensure_curl_init() {
 }  // namespace
 
 HttpResponse http_get(const std::string& url, int timeout_seconds) {
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) {
+        throw HttpError("Disallowed URL scheme; only http:// and https:// are permitted.");
+    }
+
     ensure_curl_init();
     CURL* curl = curl_easy_init();
     if (!curl) {
@@ -39,6 +55,7 @@ HttpResponse http_get(const std::string& url, int timeout_seconds) {
     }
 
     HttpResponse resp;
+    WriteContext write_ctx{&resp.body, false};
     char errbuf[CURL_ERROR_SIZE] = {0};
 
     struct curl_slist* headers = nullptr;
@@ -52,9 +69,16 @@ HttpResponse http_get(const std::string& url, int timeout_seconds) {
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, static_cast<long>(timeout_seconds));
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp.body);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &write_ctx);
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+#ifdef CURLOPT_PROTOCOLS_STR
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https,http");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https,http");
+#else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS | CURLPROTO_HTTP);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS | CURLPROTO_HTTP);
+#endif
 
     CURLcode rc = curl_easy_perform(curl);
     long code = 0;
@@ -69,6 +93,9 @@ HttpResponse http_get(const std::string& url, int timeout_seconds) {
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
 
+    if (write_ctx.overflowed) {
+        throw HttpError("Spotify response exceeded 16 MB safety limit.");
+    }
     if (rc != CURLE_OK) {
         std::string detail = errbuf[0] ? std::string(errbuf) : curl_easy_strerror(rc);
         throw HttpError("Network error contacting Spotify: " + detail);

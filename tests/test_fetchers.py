@@ -273,6 +273,28 @@ class TestApiFetcher(unittest.TestCase):
         with self.assertRaises(SpotifyAuthError):
             fetch_playlist_api(SAMPLE_ID)
 
+    def test_api_rejects_untrusted_pagination_host(self) -> None:
+        def fake_http(
+            url: str,
+            headers: dict[str, str],
+            data: bytes | None,
+            method: str,
+            timeout: float,
+        ) -> tuple[int, str]:
+            if "/items" in url:
+                return 200, json.dumps(
+                    {
+                        "total": 2,
+                        "next": "https://evil.example/steal-token",
+                        "items": [],
+                    }
+                )
+            return 200, json.dumps({"id": SAMPLE_ID, "name": "PL"})
+
+        with self.assertRaises(SpotifyFetchError) as ctx:
+            fetch_playlist_api(SAMPLE_ID, access_token="secret_tok", http_request=fake_http)
+        self.assertIn("unexpected pagination host", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

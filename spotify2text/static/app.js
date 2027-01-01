@@ -68,6 +68,10 @@
     "uri",
   ];
 
+  function isSafeHttpsUrl(value) {
+    return typeof value === "string" && value.startsWith("https://");
+  }
+
   function showToast(message) {
     els.toast.textContent = message;
     els.toast.classList.remove("hidden");
@@ -375,7 +379,7 @@
 
       const tdLink = document.createElement("td");
       tdLink.className = "col-link";
-      if (t.url) {
+      if (isSafeHttpsUrl(t.url)) {
         const a = document.createElement("a");
         a.className = "track-link";
         a.href = t.url;
@@ -466,7 +470,7 @@
       if (runtime) metaParts.push(runtime);
       metaParts.push(pl.source === "api" ? "via Spotify Web API" : "via Public Embed");
       els.playlistMeta.textContent = metaParts.join(" · ");
-      els.playlistExternalLink.href = pl.url;
+      els.playlistExternalLink.href = isSafeHttpsUrl(pl.url) ? pl.url : "#";
 
       showWarnings(data.warnings || []);
       els.resultSection.classList.remove("hidden");

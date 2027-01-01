@@ -11,6 +11,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Sequence
+from urllib.parse import urlparse
 
 from . import __version__
 from .cli import DEFAULT_EXPORT_DIR, FORMAT_TO_EXT, slugify_filename
@@ -22,6 +23,17 @@ from .parser import InvalidSpotifyLinkError
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_BODY_BYTES = 1_000_000  # 1 MB safety limit for POST requests
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+CSP_POLICY = (
+    "default-src 'self'; "
+    "style-src 'self' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "frame-ancestors 'none'"
+)
 
 
 class WebAppServer(ThreadingHTTPServer):
@@ -64,8 +76,71 @@ class Spotify2TextRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CSP_POLICY)
         self.end_headers()
         self.wfile.write(payload)
+
+    def _is_loopback_bound(self) -> bool:
+        bound_host = str(self.server.server_address[0]).lower()
+        return bound_host in LOOPBACK_HOSTS
+
+    def _check_host_header(self) -> bool:
+        """Guard against DNS rebinding when bound to loopback."""
+        if not self._is_loopback_bound():
+            return True
+        host_header = (self.headers.get("Host") or "").strip().lower()
+        if not host_header:
+            return True
+        # Strip optional :port while preserving bracketed IPv6 like [::1]:8765
+        if host_header.startswith("["):
+            host_only = host_header.split("]", 1)[0] + "]"
+        else:
+            host_only = host_header.split(":", 1)[0]
+        if host_only not in LOOPBACK_HOSTS:
+            self._send_json(
+                {"error": "Forbidden: invalid Host header for loopback server."},
+                status=HTTPStatus.FORBIDDEN,
+            )
+            return False
+        return True
+
+    def _check_csrf_and_origin(self) -> bool:
+        """Enforce JSON Content-Type and same-origin headers on state-changing POSTs."""
+        if not self._check_host_header():
+            return False
+
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type != "application/json":
+            self._send_json(
+                {"error": "Content-Type must be application/json."},
+                status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+            )
+            return False
+
+        host_header = (self.headers.get("Host") or "").strip().lower()
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            parsed_origin = urlparse(origin)
+            if parsed_origin.scheme not in {"http", "https"} or parsed_origin.netloc.lower() != host_header:
+                self._send_json(
+                    {"error": "Forbidden: cross-origin POST request rejected."},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+
+        referer = (self.headers.get("Referer") or "").strip()
+        if referer and not origin:
+            parsed_ref = urlparse(referer)
+            if parsed_ref.scheme not in {"http", "https"} or parsed_ref.netloc.lower() != host_header:
+                self._send_json(
+                    {"error": "Forbidden: cross-origin Referer rejected."},
+                    status=HTTPStatus.FORBIDDEN,
+                )
+                return False
+
+        return True
 
     def _send_json(self, data: dict[str, Any], *, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -119,6 +194,9 @@ class Spotify2TextRequestHandler(BaseHTTPRequestHandler):
         self._send_bytes(candidate.read_bytes(), content_type=content_type)
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._check_host_header():
+            return
+
         path = self.path.split("?", 1)[0]
 
         if path in {"/", "/index.html"}:
@@ -143,6 +221,9 @@ class Spotify2TextRequestHandler(BaseHTTPRequestHandler):
         self._send_json({"error": f"Unknown endpoint: {path}"}, status=HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._check_csrf_and_origin():
+            return
+
         path = self.path.split("?", 1)[0]
 
         if path == "/api/convert":
