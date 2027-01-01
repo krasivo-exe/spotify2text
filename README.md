@@ -355,7 +355,7 @@ python3 -m unittest discover -s tests -v
 ## Roadmap
 
 - **Phase 1 — CLI & Core Library** *(v0.1.0 — Done)*: Zero-setup public embed + optional Web API, `text`/`json`/`csv` exports, custom templates, `.env`/config loader, `--save`, unit tests.
-- **Phase 2 — Web UI** *(v0.2.0 — Done)*: Zero-dependency local browser interface (`python3 -m spotify2text --web`) with live searchable track table, Plain Text/JSON/CSV tabs, custom templates, copy to clipboard, file download, and one-click save to git-ignored `exports/`.
+- **Phase 2 — Web UI & Docs** *(v1.0.0 — Released)*: Zero-dependency local browser interface (`python3 -m spotify2text --web`) in a cassette-futurist hardware deck aesthetic with live searchable track table, Plain Text/JSON/CSV tabs, custom templates, in-app Settings drawer & tutorial, copy/download/save to git-ignored `exports/`, and full [USAGE.md](USAGE.md).
 
 ---
 
