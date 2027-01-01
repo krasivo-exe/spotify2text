@@ -30,7 +30,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr const char* kAppVersion = "0.2.0-standalone";
+constexpr const char* kAppVersion = "1.1.0";
 
 std::string to_lower_copy(std::string_view s) {
     std::string out(s);

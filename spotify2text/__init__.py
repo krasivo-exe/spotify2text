@@ -13,7 +13,7 @@ from .formatters import SUPPORTED_FORMATS, format_csv, format_json, format_playl
 from .models import Playlist, Track, format_duration
 from .parser import InvalidSpotifyLinkError, canonical_playlist_url, parse_playlist_id
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",

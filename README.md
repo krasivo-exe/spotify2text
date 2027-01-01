@@ -356,6 +356,7 @@ python3 -m unittest discover -s tests -v
 
 - **Phase 1 — CLI & Core Library** *(v0.1.0 — Done)*: Zero-setup public embed + optional Web API, `text`/`json`/`csv` exports, custom templates, `.env`/config loader, `--save`, unit tests.
 - **Phase 2 — Web UI & Docs** *(v1.0.0 — Released)*: Zero-dependency local browser interface (`python3 -m spotify2text --web`) in a cassette-futurist hardware deck aesthetic with live searchable track table, Plain Text/JSON/CSV tabs, custom templates, in-app Settings drawer & tutorial, copy/download/save to git-ignored `exports/`, and full [USAGE.md](USAGE.md).
+- **Phase 3 — Standalone C++ Desktop App** *(v1.1.0 — `feature/standalone`)*: Zero-API-key, offline-capable C++20 + Dear ImGui + SDL2 desktop GUI for Linux & Windows ([standalone/README.md](standalone/README.md)) with automated GitHub Actions release builds.
 
 ---
 

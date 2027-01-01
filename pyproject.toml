@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spotify2text"
-version = "1.0.0"
+version = "1.1.0"
 description = "Convert Spotify playlists to plain text, JSON, or CSV with zero dependencies."
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
