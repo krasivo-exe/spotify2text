@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from typing import Any
 
 from .models import Playlist, Track
@@ -28,12 +29,23 @@ CSV_COLUMNS = (
 DEFAULT_NUMBERED_TEMPLATE = "{position}. {artists} - {title}"
 DEFAULT_PLAIN_TEMPLATE = "{artists} - {title}"
 
+# Allow only flat {key} or bounded zero-padded integer formatting like {position:02d}.
+# Prevents Python str.format_map attribute traversal and width-padding memory DoS.
+_SAFE_TEMPLATE_RE = re.compile(r"\{([a-zA-Z0-9_]+)(?::0?([1-9]|1[0-2])d)?\}")
 
-class _SafeFormatDict(dict[str, Any]):
-    """Prevents KeyError on unknown placeholders in user templates."""
 
-    def __missing__(self, key: str) -> str:
-        return "{" + key + "}"
+def _render_safe_template(template: str, variables: dict[str, Any]) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        key = match.group(1)
+        pad_width = match.group(2)
+        if key not in variables:
+            return match.group(0)
+        val = variables[key]
+        if pad_width is not None and isinstance(val, int):
+            return f"{val:0{int(pad_width)}d}"
+        return str(val)
+
+    return _SAFE_TEMPLATE_RE.sub(_replace, template)
 
 
 def _track_template_vars(track: Track) -> dict[str, Any]:
@@ -85,7 +97,7 @@ def format_text(
             line_template += " ({url})"
 
     for track in playlist.tracks:
-        rendered = line_template.format_map(_SafeFormatDict(_track_template_vars(track)))
+        rendered = _render_safe_template(line_template, _track_template_vars(track))
         # Clean up empty parentheses if url/duration was missing
         rendered = rendered.replace(" ()", "").rstrip()
         lines.append(rendered)

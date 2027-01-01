@@ -70,6 +70,21 @@ class TestFormatters(unittest.TestCase):
             'Hello, "World" [3:35] {unknown}',
         )
 
+        padded = format_text(pl, include_header=False, template="{position:02d}. {title}")
+        self.assertEqual(padded.splitlines()[0], '01. Hello, "World"')
+
+    def test_template_blocks_attribute_traversal_and_huge_padding(self) -> None:
+        pl = _sample_playlist()
+        evil = format_text(
+            pl,
+            include_header=False,
+            template="{position.__class__} {title:999999999} {position:02d}",
+        )
+        first_line = evil.splitlines()[0]
+        self.assertIn("{position.__class__}", first_line)
+        self.assertIn("{title:999999999}", first_line)
+        self.assertTrue(first_line.endswith("01"))
+
     def test_format_json_pretty_and_compact(self) -> None:
         pl = _sample_playlist()
         pretty = format_json(pl)
